@@ -8,7 +8,15 @@
  * 4. Generation       - GPT-4o-mini streaming response with strict citations
  */
 
-import { generateText, streamText, embed } from 'ai';
+import {
+  generateText,
+  streamText,
+  embed,
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  UIMessage,
+} from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { supabase } from '@/lib/supabase';
 
@@ -48,6 +56,7 @@ interface CohereRerankResult {
 
 const HYBRID_SEARCH_COUNT = 20;
 const RERANK_TOP_N = 5;
+const MIN_CHUNK_LENGTH = 50; // Filter out noise chunks (headers, addenda labels)
 
 // ============================================================================
 // Step 1: Query Expansion (GPT-4o-mini)
@@ -245,8 +254,8 @@ ${contextBlocks}`;
 
 export async function POST(req: Request) {
   try {
-    // Parse request body (Vercel AI SDK useChat format)
-    const { messages } = await req.json();
+    // Parse request body (Vercel AI SDK useChat format — UIMessages)
+    const { messages }: { messages: UIMessage[] } = await req.json();
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return new Response(
@@ -255,19 +264,25 @@ export async function POST(req: Request) {
       );
     }
 
-    // Extract the latest user message
-    const lastUserMessage = [...messages]
+    // Extract the latest user message text from UIMessage parts
+    const lastUserMsg = [...messages]
       .reverse()
-      .find((m: { role: string }) => m.role === 'user');
+      .find((m) => m.role === 'user');
 
-    if (!lastUserMessage) {
+    if (!lastUserMsg) {
       return new Response(
         JSON.stringify({ error: 'No user message found' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
 
-    const userMessage: string = lastUserMessage.content;
+    // UIMessages store text in parts[].text
+    const userMessage: string =
+      lastUserMsg.parts
+        ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+        .map((p) => p.text)
+        .join(' ') || '';
+
     console.log('[GovCite] Processing query:', userMessage);
 
     // ---- RAG Pipeline ----
@@ -290,23 +305,60 @@ export async function POST(req: Request) {
     );
     console.log(`[GovCite] Found ${searchResults.length} hybrid results`);
 
+    // Filter out noise chunks (tiny headers, addenda labels, etc.)
+    const substantiveResults = searchResults.filter(
+      (r) => r.content && r.content.length >= MIN_CHUNK_LENGTH
+    );
+    console.log(
+      `[GovCite] After filtering: ${substantiveResults.length} substantive chunks (removed ${searchResults.length - substantiveResults.length} noise chunks)`
+    );
+
     // Step 4: Rerank with Cohere
     console.log('[GovCite] Step 4: Reranking with Cohere...');
-    const topChunks = await rerankChunks(userMessage, searchResults);
+    const topChunks = await rerankChunks(userMessage, substantiveResults);
     console.log(`[GovCite] Selected top ${topChunks.length} chunks`);
 
     // Step 5: Stream response with GPT-4o-mini
     console.log('[GovCite] Step 5: Generating streamed response...');
-
     const systemPrompt = buildSystemPrompt(topChunks);
 
-    const result = streamText({
-      model: openai('gpt-4o-mini'),
-      system: systemPrompt,
-      messages,
+    // Convert UIMessages to ModelMessages for streamText
+    const modelMessages = await convertToModelMessages(messages);
+
+    // Build source data to send alongside the stream
+    const sourcesData = topChunks.map((chunk) => ({
+      content: chunk.content,
+      source: chunk.metadata?.source || 'Unknown',
+      page: chunk.metadata?.page || null,
+      state: chunk.metadata?.state || '',
+      section: chunk.metadata?.section || '',
+    }));
+
+    // Create a UI message stream with custom source data + LLM response
+    const stream = createUIMessageStream({
+      execute: async ({ writer }) => {
+        // Send source chunks as a custom data part
+        writer.write({
+          type: 'data-sources' as const,
+          data: sourcesData,
+        } as never);
+
+        // Merge the LLM stream
+        const result = streamText({
+          model: openai('gpt-4o-mini'),
+          system: systemPrompt,
+          messages: modelMessages,
+        });
+
+        writer.merge(result.toUIMessageStream());
+      },
+      onError: (error) => {
+        console.error('[GovCite] Stream error:', error);
+        return 'An error occurred while generating the response.';
+      },
     });
 
-    return result.toTextStreamResponse();
+    return createUIMessageStreamResponse({ stream });
   } catch (error) {
     console.error('[GovCite] Pipeline error:', error);
     return new Response(

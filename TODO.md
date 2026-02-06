@@ -29,14 +29,14 @@
 - [x] **Milestone:** Verify JSON response via CURL/Postman.
 
 ## Phase 3: The Frontend Experience (Hour 2-3)
-- [ ] Create `components/chat-interface.tsx`:
-    - [ ] Use `useChat` hook for state management.
-    - [ ] Render User/AI messages bubbles.
-- [ ] Create `components/citation-panel.tsx`:
-    - [ ] Sidebar that displays source text when a citation is clicked.
-- [ ] **Milestone:** Verify full chat loop in browser.
+- [x] Create `components/chat-interface.tsx`:
+    - [x] Use `useChat` hook for state management.
+    - [x] Render User/AI messages bubbles.
+- [x] Create `components/citation-panel.tsx`:
+    - [x] Sidebar that displays source text when a citation is clicked.
+- [x] **Milestone:** Verify full chat loop in browser.
 
 ## Phase 4: Polish & Demo Prep (Hour 3-4)
-- [ ] Styling: Apply "GovCite" branding (Blue/White, Clean).
+- [x] Styling: Apply "GovCite" branding (Blue/White, Clean).
 - [ ] Citations: Ensure `[Source: FL Guide]` appears next to answers.
 - [ ] Hardcode "User Context": Simulate a specific user (e.g., "Operations Manager").
