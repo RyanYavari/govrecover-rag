@@ -6,21 +6,37 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "ingest": "tsx scripts/ingest.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai": "^3.0.25",
+    "@llamaindex/llama-cloud": "^1.4.0",
+    "@llamaindex/openai": "^0.4.22",
+    "@supabase/supabase-js": "^2.95.2",
+    "@types/pdf-parse": "^1.1.5",
+    "ai": "^6.0.72",
+    "clsx": "^2.1.1",
+    "dotenv": "^17.2.4",
+    "llamaindex": "^0.12.1",
+    "lucide-react": "^0.563.0",
+    "next": "14.2.35",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.18.0",
     "react": "^18",
     "react-dom": "^18",
-    "next": "14.2.35"
+    "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
-    "typescript": "^5",
     "@types/node": "^20",
+    "@types/pg": "^8.16.0",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.35",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
-    "eslint": "^8",
-    "eslint-config-next": "14.2.35"
+    "tsx": "^4.21.0",
+    "typescript": "^5"
   }
 }
