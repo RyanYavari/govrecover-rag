@@ -10,23 +10,23 @@
     - [x] Generate Dense Embeddings (`text-embedding-3-small`).
     - [x] **Generate Sparse Embeddings (or prepare metadata for Hybrid Search).**
     - [x] Upsert to Supabase.
-- [ ] **Milestone:** Verify data exists in Supabase Dashboard.
+- [x] **Milestone:** Verify data exists in Supabase Dashboard.
 
 ## Phase 2: The RAG Backend (Hour 1-2)
-- [ ] Create `app/api/chat/route.ts`.
-- [ ] **Implement Query Expansion:**
-    - [ ] **Add LLM step to rewrite user query for legal precision.**
-- [ ] Implement Hybrid Search Logic:
-    - [ ] **Execute Keyword Search (BM25 or similar).**
-    - [ ] Execute Vector Search (Cosine similarity).
-    - [ ] **Combine results (RRF or simple merger).**
-- [ ] Implement Re-Ranking:
-    - [ ] Integrate Cohere Rerank API.
-    - [ ] Select Top 5 chunks.
-- [ ] Implement Streaming Response:
-    - [ ] Use Vercel AI SDK `streamText`.
-    - [ ] Inject retrieved chunks into System Prompt.
-- [ ] **Milestone:** Verify JSON response via CURL/Postman.
+- [x] Create `app/api/chat/route.ts`.
+- [x] **Implement Query Expansion:**
+    - [x] **Add LLM step to rewrite user query for legal precision.**
+- [x] Implement Hybrid Search Logic:
+    - [x] **Execute Keyword Search (BM25 or similar).**
+    - [x] Execute Vector Search (Cosine similarity).
+    - [x] **Combine results (RRF or simple merger).**
+- [x] Implement Re-Ranking:
+    - [x] Integrate Cohere Rerank API.
+    - [x] Select Top 5 chunks.
+- [x] Implement Streaming Response:
+    - [x] Use Vercel AI SDK `streamText`.
+    - [x] Inject retrieved chunks into System Prompt.
+- [x] **Milestone:** Verify JSON response via CURL/Postman.
 
 ## Phase 3: The Frontend Experience (Hour 2-3)
 - [ ] Create `components/chat-interface.tsx`:

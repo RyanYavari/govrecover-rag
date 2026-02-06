@@ -117,7 +117,7 @@ BEGIN
       d.id,
       d.content,
       d.metadata,
-      ts_rank_cd(d.searchable_text, websearch_to_tsquery('english', query_text)) AS score
+      ts_rank_cd(d.searchable_text, websearch_to_tsquery('english', query_text))::double precision AS score
     FROM documents d
     WHERE
       d.searchable_text @@ websearch_to_tsquery('english', query_text)
@@ -134,11 +134,11 @@ BEGIN
       COALESCE(s.id, k.id) AS id,
       COALESCE(s.content, k.content) AS content,
       COALESCE(s.metadata, k.metadata) AS metadata,
-      COALESCE(s.score, 0) AS semantic_score,
-      COALESCE(k.score, 0) AS keyword_score,
+      COALESCE(s.score, 0)::double precision AS semantic_score,
+      COALESCE(k.score, 0)::double precision AS keyword_score,
       -- RRF formula: sum(1 / (rank + k)) where k=60 is standard
       (COALESCE(1.0 / (ROW_NUMBER() OVER (ORDER BY s.score DESC NULLS LAST) + 60), 0) +
-       COALESCE(1.0 / (ROW_NUMBER() OVER (ORDER BY k.score DESC NULLS LAST) + 60), 0)) AS combined_score
+       COALESCE(1.0 / (ROW_NUMBER() OVER (ORDER BY k.score DESC NULLS LAST) + 60), 0))::double precision AS combined_score
     FROM semantic_search s
     FULL OUTER JOIN keyword_search k ON s.id = k.id
   )
