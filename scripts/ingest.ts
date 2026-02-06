@@ -26,7 +26,11 @@ config({ path: path.join(process.cwd(), '.env.local') });
 // ============================================================================
 
 const DATA_DIR = path.join(process.cwd(), 'data');
-const BATCH_SIZE = 10; // Number of documents to upsert at once
+const BATCH_SIZE = 10;
+const EMBEDDING_DIMENSIONS = 1536;
+const PARSE_TIMEOUT_SECONDS = 300;
+const POLL_INTERVAL_SECONDS = 2;
+const PROGRESS_LOG_INTERVAL = 10;
 
 // Validate environment variables
 if (!process.env.LLAMA_CLOUD_API_KEY) {
@@ -69,7 +73,7 @@ const markdownParser = new MarkdownNodeParser();
 const embedModel = new OpenAIEmbedding({
   apiKey: process.env.OPENAI_API_KEY,
   model: 'text-embedding-3-small',
-  dimensions: 1536,
+  dimensions: EMBEDDING_DIMENSIONS,
 });
 
 // ============================================================================
@@ -108,8 +112,14 @@ function extractStateFromFilename(filename: string): string {
   return match ? match[1] : 'UNKNOWN';
 }
 
+// Page marker used to track page boundaries through the chunking pipeline
+const PAGE_MARKER_PREFIX = '<!-- PAGE:';
+const PAGE_MARKER_REGEX = /<!-- PAGE:(\d+) -->/g;
+
 /**
- * Parse PDF using LlamaParse API
+ * Parse PDF using LlamaParse API.
+ * Returns markdown with embedded page markers (<!-- PAGE:N -->) so that
+ * downstream chunking can determine which page each chunk came from.
  */
 async function parsePDFWithLlamaParse(filePath: string): Promise<string> {
   try {
@@ -127,20 +137,29 @@ async function parsePDFWithLlamaParse(filePath: string): Promise<string> {
       expand: ['markdown'],       // Request markdown content in response
     }, {
       verbose: false,
-      timeout: 300,               // Max 5 minutes per file
-      pollingInterval: 2,         // Poll every 2 seconds
+      timeout: PARSE_TIMEOUT_SECONDS,
+      pollingInterval: POLL_INTERVAL_SECONDS,
     });
 
-    // Extract markdown from result
-    // markdown_full is a single string; result.markdown.pages[] is per-page
-    const markdownContent = result.markdown_full
-      ?? result.markdown?.pages
-          ?.filter((p): p is { markdown: string; page_number: number; success: true } => 'success' in p && p.success === true)
-          .map(p => p.markdown)
-          .join('\n\n')
-      ?? '';
+    // Prefer per-page output so we can embed page markers
+    const pages = result.markdown?.pages
+      ?.filter((p): p is { markdown: string; page_number: number; success: true } =>
+        'success' in p && p.success === true
+      );
 
-    if (!markdownContent) {
+    let markdownContent: string;
+
+    if (pages && pages.length > 0) {
+      // Embed page markers into the combined markdown
+      markdownContent = pages
+        .map(p => `${PAGE_MARKER_PREFIX}${p.page_number} -->\n${p.markdown}`)
+        .join('\n\n');
+      console.log(`   ✓ Parsed ${pages.length} pages with page markers`);
+    } else if (result.markdown_full) {
+      // Fallback: single string, no page info available
+      markdownContent = result.markdown_full;
+      console.log('   ⚠ Using markdown_full (no per-page data, pages will be null)');
+    } else {
       throw new Error('No markdown content returned from LlamaParse');
     }
 
@@ -150,6 +169,28 @@ async function parsePDFWithLlamaParse(filePath: string): Promise<string> {
     console.error('   ❌ LlamaParse error:', error);
     throw error;
   }
+}
+
+/**
+ * Extract the page number from a chunk's text content by finding the last
+ * page marker (<!-- PAGE:N -->) that appears in or before the chunk.
+ */
+function extractPageFromContent(content: string): number | null {
+  let lastPage: number | null = null;
+  let match: RegExpExecArray | null;
+  const regex = new RegExp(PAGE_MARKER_REGEX.source, 'g');
+  while ((match = regex.exec(content)) !== null) {
+    lastPage = parseInt(match[1], 10);
+  }
+  return lastPage;
+}
+
+/**
+ * Strip page marker comments from chunk text so they don't appear
+ * in the stored content or get sent to the LLM.
+ */
+function stripPageMarkers(content: string): string {
+  return content.replace(/<!-- PAGE:\d+ -->\n?/g, '').trim();
 }
 
 /**
@@ -168,13 +209,20 @@ async function generateEmbedding(text: string): Promise<number[]> {
 /**
  * Upsert documents to Supabase in batches
  */
-async function upsertToSupabase(
-  chunks: Array<{
-    content: string;
-    metadata: Record<string, any>;
-    embedding: number[];
-  }>
-): Promise<void> {
+interface ChunkRecord {
+  content: string;
+  metadata: {
+    state: string;
+    type: string;
+    source: string;
+    page: number | null;
+    section: string | null;
+    parent_section: string | null;
+  };
+  embedding: number[];
+}
+
+async function upsertToSupabase(chunks: ChunkRecord[]): Promise<void> {
   const records = chunks.map(chunk => ({
     content: chunk.content,
     metadata: chunk.metadata,
@@ -223,22 +271,22 @@ async function processPDF(filePath: string): Promise<number> {
 
     // Step 3: Generate embeddings and prepare for upsert
     console.log('   ⏳ Generating embeddings...');
-    const chunksWithEmbeddings: Array<{
-      content: string;
-      metadata: Record<string, any>;
-      embedding: number[];
-    }> = [];
+    const chunksWithEmbeddings: ChunkRecord[] = [];
 
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
-      const content = chunk.getText();
+      const rawContent = chunk.getText();
+
+      // Extract page number from embedded markers before stripping them
+      const page = extractPageFromContent(rawContent);
+      const content = stripPageMarkers(rawContent);
 
       // Skip empty chunks
       if (!content || content.trim().length === 0) {
         continue;
       }
 
-      // Generate embedding
+      // Generate embedding (uses clean content without page markers)
       const embedding = await generateEmbedding(content);
 
       // Prepare metadata
@@ -246,7 +294,7 @@ async function processPDF(filePath: string): Promise<number> {
         state,
         type: 'guide',
         source: filename,
-        page: chunk.metadata?.page_label || null,
+        page,
         section: chunk.metadata?.section || null,
         parent_section: chunk.metadata?.parent_section || null,
       };
@@ -258,7 +306,7 @@ async function processPDF(filePath: string): Promise<number> {
       });
 
       // Progress indicator
-      if ((i + 1) % 10 === 0) {
+      if ((i + 1) % PROGRESS_LOG_INTERVAL === 0) {
         console.log(`   ⏳ Generated ${i + 1}/${chunks.length} embeddings...`);
       }
     }

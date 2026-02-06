@@ -3,7 +3,7 @@
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { useState, useRef, useEffect, FormEvent, type ReactNode } from 'react';
-import { Send, Loader2, Scale } from 'lucide-react';
+import { Send, Loader2, Scale, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -71,6 +71,8 @@ function renderTextWithCitations(
               page: parseInt(pageStr) || null,
               state: '',
               section: '',
+              rank: 0,
+              relevanceScore: 0,
             });
           }
         }}
@@ -100,11 +102,15 @@ export default function ChatInterface({
   onSourcesReceived,
 }: ChatInterfaceProps) {
   const [input, setInput] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const latestSourcesRef = useRef<Citation[]>([]);
 
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({ api: '/api/chat' }),
+    onError: (err) => {
+      setError(err.message || 'Something went wrong. Please try again.');
+    },
   });
 
   const isLoading = status === 'streaming' || status === 'submitted';
@@ -142,6 +148,7 @@ export default function ChatInterface({
     e.preventDefault();
     const trimmed = input.trim();
     if (!trimmed || isLoading) return;
+    setError(null);
     sendMessage({ text: trimmed });
     setInput('');
   };
@@ -160,8 +167,7 @@ export default function ChatInterface({
             </h3>
             <p className="text-sm text-muted-foreground max-w-md">
               Query state-specific unclaimed property regulations.
-              Try: &ldquo;What are the affidavit requirements for a deceased
-              parent claim in Florida?&rdquo;
+              Try: &ldquo;What are the due diligence requirements for reporting unclaimed property in Florida?&rdquo;
             </p>
           </div>
         ) : (
@@ -217,6 +223,19 @@ export default function ChatInterface({
               <div className="flex justify-start">
                 <div className="rounded-xl px-4 py-3 bg-card border border-border shadow-sm">
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                </div>
+              </div>
+            )}
+
+            {/* Error message */}
+            {error && !isLoading && (
+              <div className="flex justify-start">
+                <div className="rounded-xl px-4 py-3 max-w-[85%] text-sm bg-destructive/10 border border-destructive/20 text-destructive flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium">Failed to get a response</p>
+                    <p className="text-xs mt-1 opacity-80">{error}</p>
+                  </div>
                 </div>
               </div>
             )}

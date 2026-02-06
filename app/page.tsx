@@ -9,7 +9,7 @@ import type { Citation } from '@/lib/types';
 export default function Home() {
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const [, setSources] = useState<Citation[]>([]);
+  const [sources, setSources] = useState<Citation[]>([]);
 
   const handleCitationClick = useCallback((citation: Citation) => {
     setActiveCitation(citation);
@@ -69,6 +69,7 @@ export default function Home() {
         open={isSheetOpen}
         onClose={handleSheetClose}
         citation={activeCitation}
+        allSources={sources}
       />
     </div>
   );

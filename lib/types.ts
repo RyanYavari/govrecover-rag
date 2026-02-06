@@ -10,4 +10,6 @@ export interface Citation {
   page: number | null;
   state: string;
   section: string;
+  rank: number;           // 1-based priority from reranker
+  relevanceScore: number; // Cohere rerank score (0–1)
 }

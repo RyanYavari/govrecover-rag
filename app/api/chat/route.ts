@@ -50,6 +50,11 @@ interface CohereRerankResult {
   relevance_score: number;
 }
 
+/** HybridSearchResult enriched with the Cohere relevance score after reranking. */
+interface RankedSearchResult extends HybridSearchResult {
+  relevanceScore: number;
+}
+
 // ============================================================================
 // Constants
 // ============================================================================
@@ -161,7 +166,7 @@ async function hybridSearch(
 async function rerankChunks(
   userMessage: string,
   chunks: HybridSearchResult[]
-): Promise<HybridSearchResult[]> {
+): Promise<RankedSearchResult[]> {
   if (chunks.length === 0) return [];
 
   try {
@@ -189,15 +194,21 @@ async function rerankChunks(
     const data = await response.json();
     const results: CohereRerankResult[] = data.results;
 
-    // Map reranked indices back to original chunks
-    return results.map((r) => chunks[r.index]);
+    // Map reranked indices back to original chunks, enriched with relevance score
+    return results.map((r) => ({
+      ...chunks[r.index],
+      relevanceScore: r.relevance_score,
+    }));
   } catch (error) {
-    // Graceful degradation: return top 5 from hybrid search order
+    // Graceful degradation: return top 5 from hybrid search order (score 0)
     console.error(
       '[Rerank] Cohere rerank failed, falling back to top 5:',
       error
     );
-    return chunks.slice(0, RERANK_TOP_N);
+    return chunks.slice(0, RERANK_TOP_N).map((c) => ({
+      ...c,
+      relevanceScore: 0,
+    }));
   }
 }
 
@@ -209,7 +220,7 @@ async function rerankChunks(
  * Constructs the system prompt for the "Strict Compliance Officer" persona.
  * Injects the top reranked chunks as numbered source documents.
  */
-function buildSystemPrompt(chunks: HybridSearchResult[]): string {
+function buildSystemPrompt(chunks: RankedSearchResult[]): string {
   if (chunks.length === 0) {
     return `You are a Strict Compliance Officer for state unclaimed property law at GovRecover.
 
@@ -326,12 +337,14 @@ export async function POST(req: Request) {
     const modelMessages = await convertToModelMessages(messages);
 
     // Build source data to send alongside the stream
-    const sourcesData = topChunks.map((chunk) => ({
+    const sourcesData = topChunks.map((chunk, i) => ({
       content: chunk.content,
       source: chunk.metadata?.source || 'Unknown',
       page: chunk.metadata?.page || null,
       state: chunk.metadata?.state || '',
       section: chunk.metadata?.section || '',
+      rank: i + 1,
+      relevanceScore: chunk.relevanceScore ?? 0,
     }));
 
     // Create a UI message stream with custom source data + LLM response

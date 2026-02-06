@@ -38,5 +38,5 @@
 
 ## Phase 4: Polish & Demo Prep (Hour 3-4)
 - [x] Styling: Apply "GovCite" branding (Blue/White, Clean).
-- [ ] Citations: Ensure `[Source: FL Guide]` appears next to answers.
+- [x] Citations: Ensure `[Source: FL Guide]` appears next to answers.
 - [ ] Hardcode "User Context": Simulate a specific user (e.g., "Operations Manager").
